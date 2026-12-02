@@ -1,7 +1,6 @@
 # ubuntuVM-systemd-secureboot
 A guide on how to install and setup Ubuntu Virtual Machines on Linux hosts (tested with systemd archlinux) using QEMU. The tutorial addresses generating platform keys and signing them per SecureBoot specification.
 
-
 ### Basic stack
 **Host OS**
 
@@ -304,6 +303,13 @@ nohup qemu-system-x86_64 \
     -netdev tap,id=net0,ifname=tap0,script=no,downscript=no \
     -device virtio-net-pci,netdev=net0 & disown
 ```
+Update and/or install needed system packages for the rest of the installer
+```bash
+### needs internet connection
+sudo apt update
+sudo apt install systemd-boot
+sudo apt-get install efitools
+```
 Test ssh from host to guest (needs to have enabled ssh from VM ubuntu settings)
 ```bash
 # generate keys for ssh
@@ -318,10 +324,10 @@ sudo sshd -T | grep -i hostkey
 ssh guestname@192.168.XXX.2
 
 # test remote commands
-ssh guestname@IP 'ls -la /tmp'
+ssh guestname@192.168.XXX.2 'ls -la /tmp'
 
 # test remote ftp
-sftp guestname@IP
+sftp guestname@192.168.XXX.2
 ```
 Verify Ubuntu booted in UEFI mode
 ```bash
@@ -338,13 +344,6 @@ mokutil --sb-state
 # and that is correct!
 
 # check if systemd boot is set
-ls -l /boot/efi/EFI/systemd/
-
-# if not, do
-sudo apt update
-sudo apt install systemd-boot
-
-# then check again
 ls -l /boot/efi/EFI/systemd/
 sudo cat /boot/efi/loader/loader.conf
 ```
@@ -365,35 +364,33 @@ sudo mv /tmp/db.auth  /boot/efi/loader/keys/Custom/
 sudo chmod 700 /boot/efi/loader/keys/Custom
 sudo chown root:root /boot/efi/loader/keys/Custom
 sudo ls -la /boot/efi/loader/keys/Custom/
-# enable manually enrolled keys
-# systemd-boot should offer a manual enrollment entry for Custom
-# It expects authenticated UEFI variable updates
+
+### enable manually enrolled keys
+### systemd-boot should offer a manual enrollment entry for Custom
+### It expects authenticated UEFI variable updates
 sudo nano /boot/efi/loader/loader.conf
-# uncomment or add in it:
+#### uncomment or add in it:
 timeout 10
 console-mode keep
 secure-boot-enroll manual
 
+### then verify with
 bootctl --version
 sudo bootctl status
 sudo efibootmgr -v
 ########################
-# Dont do this
-sudo nano /etc/default/grub
-# and add/change:
-GRUB_TIMEOUT_STYLE=menu # or hidden for no boot entry menu
-GRUB_TIMEOUT=10
-sudo grub-editenv - unset menu_auto_hide
-# regenerate initramfs images for all installed kernels
-sudo update-initramfs -u -k all
-# regenerate GRUB bootloader configuration (/boot/grub/grub.cfg)
-sudo update-grub
+## Dont do this
+#sudo nano /etc/default/grub
+## and add/change:
+#GRUB_TIMEOUT_STYLE=menu # or hidden for no boot entry menu
+#GRUB_TIMEOUT=10
+#sudo grub-editenv - unset menu_auto_hide
+## regenerate initramfs images for all installed kernels
+#sudo update-initramfs -u -k all
+## regenerate GRUB bootloader configuration (/boot/grub/grub.cfg)
+#sudo update-grub
 ########################
-# needs internet connection
-sudo apt update
-sudo apt-get install efitools
-
-# check to find your enrolled keys
+### check to find your enrolled keys
 sudo efi-readvar
 
 # verify firmware setup mode
@@ -414,7 +411,7 @@ sudo od -An -t u1 /sys/firmware/efi/efivars/SecureBoot-*
 find /boot/efi -iname '*systemd*efi'
 
 # on host
-sudo scp guestname@IP:/boot/efi/EFI/systemd/systemd-bootx64.efi /home/"$USER"/vm_images/ubuntu/
+sudo scp guestname@192.168.XXX.2:/boot/efi/EFI/systemd/systemd-bootx64.efi /home/"$USER"/vm_images/ubuntu/
 
 ### sign systemd boot efi using the private key
 sudo sbsign --key /home/"$USER"/vm_images/ubuntu/vm-keys/db.key --cert /home/"$USER"/vm_images/ubuntu/vm-keys/db.crt --output /home/"$USER"/vm_images/ubuntu/systemd-bootx64.efi /home/"$USER"/vm_images/ubuntu/systemd-bootx64.efi
@@ -426,7 +423,7 @@ sha256sum /home/"$USER"/vm_images/ubuntu/systemd-bootx64.efi
 openssl x509 -in /home/"$USER"/vm_images/ubuntu/vm-keys/db.crt -noout -fingerprint -sha256
 
 ### replace the unsigned one with the signed version
-sudo scp /home/"$USER"/vm_images/ubuntu/systemd-bootx64.efi guestname@IP:/tmp/
+sudo scp /home/"$USER"/vm_images/ubuntu/systemd-bootx64.efi guestname@192.168.XXX.2:/tmp/
 
 # on guest
 sudo mv /boot/efi/EFI/systemd/systemd-bootx64.efi.bk
@@ -451,15 +448,15 @@ sudo dracut --force --uefi --kver "$(uname -r)" --kernel-cmdline "OPTIONS GO HER
 objdump -h /boot/efi/EFI/Linux/linux.efi
 
 ### copy to host for signing
-sudo scp guestname@IP:/boot/efi/EFI/Linux/linux.efi /home/"$USER"/vm_images/ubuntu/
+sudo scp guestname@192.168.XXX.2:/boot/efi/EFI/Linux/linux.efi /home/"$USER"/vm_images/ubuntu/
 
 # on host
 sudo sbsign --key /home/"$USER"/vm_images/ubuntu/vm-keys/db.key --cert /home/"$USER"/vm_images/ubuntu/vm-keys/db.crt --output /home/"$USER"/vm_images/ubuntu/linux.efi /home/"$USER"/vm_images/ubuntu/linux.efi
 sudo sbverify --list /home/"$USER"/vm_images/ubuntu/linux.efi
 sha256sum /home/"$USER"/vm_images/ubuntu/linux.efi
 
-# return to sender and replace the old unsigned one
-sudo scp /home/"$USER"/vm_images/ubuntu/linux.efi guestname@IP:/tmp/
+### return to sender and replace the old unsigned one
+sudo scp /home/"$USER"/vm_images/ubuntu/linux.efi guestname@192.168.XXX.2:/tmp/
 
 # on guest
 sudo install -o root -g root -m 644 /tmp/linux.efi /boot/efi/EFI/Linux/linux.efi
